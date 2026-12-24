@@ -389,6 +389,10 @@ test("the current setup is said in a player's words", async () => {
   const agent = currentAiSummary({ config: { text: { provider: "harness" }, harness: { id: "codex" }, images: { defaultBackend: "harness" } } });
   assert.equal(agent.story, "Codex tells the story, on its own sign-in.");
   assert.equal(agent.pictures, "Codex paints the pictures.");
+  // The storyteller and the painter may be two programs.
+  const two = currentAiSummary({ config: { text: { provider: "harness" }, harness: { id: "claude", picturesId: "codex" }, images: { defaultBackend: "harness" }, speech: {} } });
+  assert.equal(two.story, "Claude Code tells the story, on its own sign-in.");
+  assert.equal(two.pictures, "Codex paints the pictures.");
   const human = currentAiSummary({ config: { text: { provider: "none" }, images: {}, speech: { ttsProvider: "off" } } });
   assert.match(human.story, /no AI tells the story/);
   assert.match(human.pictures, /placeholders/);

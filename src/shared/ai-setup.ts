@@ -216,7 +216,11 @@ export function currentAiSummary(body: unknown): SavedAi["summary"] | null {
   if (!config?.text) return null;
   const text = config.text;
   const model = typeof text.customModel === "string" ? text.customModel : "";
-  const agent = typeof config.harness?.id === "string" ? AGENT_NAMES[config.harness.id] ?? config.harness.id : "";
+  const agentName = (id: unknown) => (typeof id === "string" ? AGENT_NAMES[id] ?? id : "");
+  const agent = agentName(config.harness?.id);
+  // The server may have one program tell the story and another paint. Blank,
+  // or a server from before the choice, is the storyteller's own.
+  const painter = agentName(config.harness?.picturesId) || agent;
   const story =
     text.provider === "none"
       ? "A person runs every table; no AI tells the story."
@@ -238,7 +242,7 @@ export function currentAiSummary(body: unknown): SavedAi["summary"] | null {
       : backend === "openai"
         ? "OpenAI paints the pictures, on your key."
         : backend === "harness"
-          ? `${agent || "The agent"} paints the pictures.`
+          ? `${painter || "The agent"} paints the pictures.`
           : "Painted placeholders until something can paint.";
   const tts = config.speech?.ttsProvider;
   const narration =
