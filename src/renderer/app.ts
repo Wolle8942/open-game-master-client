@@ -26,10 +26,13 @@ import { renderSettings, worldTransferPhase } from "./settings.js";
 import { refresh, refreshFeed, state, tunnelWatchers } from "./state.js";
 import { closeSteamOffer, isSteamOfferOpen, maybeOfferSteam } from "./steam.js";
 import { endTour, isTourActive, maybeStartAppTour } from "./tour.js";
-import { syncShellLanguage } from "./shell-language.js";
+import { readAppLanguageChoice, syncShellLanguage } from "./shell-language.js";
 
 const { drawer, scrim } = createDrawer();
 mountShell(drawer, scrim);
+// Until a world sets the page's language (src/lib/locale.tsx on the server),
+// Automatic reads as the device does, not as index.html's English.
+if (readAppLanguageChoice() === "auto") document.documentElement.lang = navigator.language;
 // The game locale store also drives changes made from in-game Settings.
 new MutationObserver(() => syncShellLanguage()).observe(document.documentElement, { attributeFilter: ["lang"] });
 
