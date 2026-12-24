@@ -548,6 +548,9 @@ export const SHELL_LABELS: Record<string, readonly [de: string, fr?: string, es?
   "Unpacking the server files again": ["Die Serverdateien werden neu entpackt"],
   "Clearing cached files": ["Zwischengespeicherte Dateien werden geleert"],
   "Gathering the summary": ["Die Zusammenfassung wird erstellt"],
+  "Connect to a self-hosted Open Game Master, or scan or type an invite a friend sent you.": ["Verbinde dich mit einem selbst gehosteten Open Game Master, oder scanne oder tippe die Einladung eines Freundes ein."],
+  "Connect to a self-hosted Open Game Master, or paste the room code or invite link a friend sent you.": ["Verbinde dich mit einem selbst gehosteten Open Game Master, oder füge den Raumcode oder Einladungslink eines Freundes ein."],
+  "Tables hosted on another player's device only open while their app is online.": ["Tische auf dem Gerät eines anderen Spielers öffnen sich nur, solange dessen App online ist."],
 };
 
 // The shell's words in Simplified Chinese (discussion #1307 on the server),

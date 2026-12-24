@@ -463,7 +463,7 @@ function welcomeBlock(): HTMLElement {
     reveal(eyebrow("Gather your party"), 140),
     reveal(goldTitle("Every adventure starts with a table.", true), 220),
     reveal(
-      el(
+      shellElement(
         "p",
         "tt-lede",
         window.odm.scanInvite
@@ -839,7 +839,7 @@ function slots(feed: HomeFeed, primary: HomeHost | null): HTMLElement {
   }
   if (feed.hosts.some((host) => host.kind === "tunnel" && host.status === "offline")) {
     section.append(
-      el(
+      shellElement(
         "p",
         "tt-slots-note",
         "Tables hosted on another player's device only open while their app is online.",
