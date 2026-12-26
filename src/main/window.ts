@@ -9,6 +9,7 @@ import { PORTAL_TOKEN_COOKIE } from "../shared/portal-logic";
 import { SESSION_LOST_NOTICE } from "../shared/session-watch";
 import { isShellCookieWrite } from "./session-cookies";
 import { nativeDiceOverlay } from "./native-dice-overlay";
+import { tablePlace } from "./table-window";
 
 // One window. Its own page is the shell UI (server picker, login, wizard);
 // a connected server's web app renders in a WebContentsView layered on top,
@@ -176,27 +177,36 @@ export class ShellWindow {
     };
   }
 
-  // The table view on a second screen (docs/vtt-parity-implementation-plan.md
-  // 13.2 and 18.2): a second shell window on the display the main window is
-  // not on, booting straight into the campaign's table route. One at a time;
-  // asking again brings the open one forward.
+  // The table view (docs/vtt-parity-implementation-plan.md 13.2 and 18.2): a
+  // second shell window, booting straight into the campaign's table route.
+  // It fills the display the main window is not on; with one display it is a
+  // window of its own beside the table (table-window.ts). One at a time;
+  // asking again brings the open one forward, at the campaign asked for.
   private tableWin: BrowserWindow | null = null;
+  private tableShown = "";
 
   openTableScreen(hostId: string, campaignId: string): boolean {
     if (!hostId || !campaignId) return false;
+    const search = `?${new URLSearchParams({ table: "1", host: hostId, campaign: campaignId }).toString()}`;
+    const page = path.join(__dirname, "../renderer/index.html");
     if (this.tableWin && !this.tableWin.isDestroyed()) {
+      if (this.tableShown !== search) {
+        this.tableShown = search;
+        void this.tableWin.loadFile(page, { search });
+      }
+      if (this.tableWin.isMinimized()) this.tableWin.restore();
       this.tableWin.focus();
       return true;
     }
     const displays = screen.getAllDisplays();
     const here = this.win ? screen.getDisplayMatching(this.win.getBounds()) : screen.getPrimaryDisplay();
-    const target = displays.find((display) => display.id !== here.id) ?? here;
+    const place = tablePlace(displays, here);
     const table = new BrowserWindow({
-      x: target.bounds.x,
-      y: target.bounds.y,
-      width: target.bounds.width,
-      height: target.bounds.height,
-      fullscreen: displays.length > 1,
+      ...place.bounds,
+      minWidth: 480,
+      minHeight: 320,
+      fullscreen: place.fullscreen,
+      icon: appIconPath(),
       autoHideMenuBar: true,
       show: false,
       backgroundColor: SHELL_BACKGROUND,
@@ -214,8 +224,8 @@ export class ShellWindow {
       this.tableWin = null;
     });
     this.tableWin = table;
-    const query = new URLSearchParams({ table: "1", host: hostId, campaign: campaignId });
-    void table.loadFile(path.join(__dirname, "../renderer/index.html"), { search: `?${query.toString()}` });
+    this.tableShown = search;
+    void table.loadFile(page, { search });
     return true;
   }
 

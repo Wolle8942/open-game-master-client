@@ -26,6 +26,7 @@ interface GameMount {
     location: { pathname: string; search: string };
     push(url: string): void;
     replace(url: string): void;
+    subscribe(listener: () => void): () => void;
     back(): boolean;
     refresh(): void;
   };
@@ -351,6 +352,16 @@ export async function tryOpenNative(
 
 export function mountedHostId(): string {
   return mountedHost;
+}
+
+// The table screen's window shows its one page. Its way "back to the table"
+// closes it: the table is still open in the main window, and drawn here as
+// well it would put the GM's seat on the TV.
+export function closeWhenLeaving(path: string, close: () => void): void {
+  const router = mount?.router;
+  router?.subscribe(() => {
+    if (router.location.pathname !== path) close();
+  });
 }
 
 // Moves the world on screen to one of its pages (an offer's table, from its

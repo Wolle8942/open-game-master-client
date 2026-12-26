@@ -20,7 +20,7 @@ import { renderHome } from "./home.js";
 import { aiProgress, renderLocalAi } from "./local-ai.js";
 import { openOffer } from "./offer-open.js";
 import { renderAdd, renderAuth } from "./servers.js";
-import { escapeInGame, gameBack, isGameShowing, preloadGame, tryOpenNative } from "./game-screen.js";
+import { closeWhenLeaving, escapeInGame, gameBack, isGameShowing, preloadGame, tryOpenNative } from "./game-screen.js";
 import { checkPendingShare, closeShareSheet, isShareSheetOpen, resumeShareIfWaiting, showShare } from "./share-in.js";
 import { renderSettings, worldTransferPhase } from "./settings.js";
 import { refresh, refreshFeed, state, tunnelWatchers } from "./state.js";
@@ -322,7 +322,10 @@ void refresh().then(async () => {
       const version = probed?.ok ? probed.probe.version : state.local.serverVersion;
       opened = await tryOpenNative(tableHost, tablePath, version).catch(() => false);
     }
-    if (opened) return;
+    if (opened) {
+      closeWhenLeaving(tablePath, () => window.close());
+      return;
+    }
   }
   renderHome();
   void refreshFeed();

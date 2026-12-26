@@ -623,7 +623,7 @@ export interface OdmBridge {
   // The screens' theme (phase 29), so the shell's chrome and the OS
   // frame can follow the parchment or the night.
   setTheme?(mode: "dark" | "light"): Promise<void>;
-  // The table view on a second display (phase 28), desktop only.
+  // The table view in a window of its own (phase 28), desktop only.
   openTableScreen?(hostId: string, campaignId: string): Promise<boolean>;
   listServers(): Promise<{ servers: ServerSummary[]; local: LocalStatus; tunnel: TunnelStatus }>;
   probeServer(origin: string): Promise<Result<{ probe: ServerProbe }>>;
