@@ -375,7 +375,12 @@ test("the door's listings match the server's routes", { skip: !fs.existsSync(pat
 // Story AI opens on what the device world plays with now (audit C03), in a
 // player's words, read from the same masked settings.
 test("the current setup is said in a player's words", async () => {
-  const { currentAiSummary } = await import("../dist/shared/ai-setup.js");
+  const { currentAiSummary, replacesStoryteller } = await import("../dist/shared/ai-setup.js");
+  const replaced = (config) => replacesStoryteller(currentAiSummary({ config }, { includeMessageKeys: true }).storyLine.key);
+  assert.ok(replaced({ text: { provider: "harness" }, harness: { id: "claude" } }), "an agent is asked about before a person takes over");
+  assert.ok(replaced({ text: { provider: "custom", customBaseUrl: "https://api.openai.com/v1" } }));
+  assert.ok(!replaced({ text: { provider: "none" } }));
+  assert.ok(!replaced({ text: {} }));
   assert.equal(currentAiSummary(null), null);
   const openai = currentAiSummary({
     config: {

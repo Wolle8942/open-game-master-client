@@ -25,6 +25,7 @@ import {
   sameKeyHost,
   sharedCardNote,
   type KeyProviderId,
+  replacesStoryteller,
 } from "../shared/ai-setup.js";
 import { speechSummary } from "../shared/speech.js";
 import { renderMediaSetup } from "./world-media.js";
@@ -105,6 +106,23 @@ function hintLocalFit(btn: HTMLButtonElement): void {
   });
 }
 
+// One click here switches the AI off in every campaign of the world, so a
+// world that has a storyteller asks first. Read at the click, not from the
+// card, which may not be filled in yet. The guided setup has nothing to lose.
+async function choosePerson(): Promise<void> {
+  if (!setupFlow) {
+    const saved = await window.odm.localAiSaved().catch(() => null);
+    const line = saved?.summary?.storyLine;
+    if (line && replacesStoryteller(line.key)) {
+      const question = formatShellText("{story} Switch it off? No AI answers in any campaign of this world until you choose one here again.", {
+        story: formatShellText(line.key, line.values),
+      });
+      if (!confirm(question)) return;
+    }
+  }
+  await finishAi({ choice: "human", apiKey: "", model: "", utilityModel: "" });
+}
+
 export function renderLocalAi(fromHome = false, aiStatus: LocalAiStatus | null = null): void {
   state.screenName = "local-ai";
   if (fromHome) setupFlow = false;
@@ -130,7 +148,7 @@ export function renderLocalAi(fromHome = false, aiStatus: LocalAiStatus | null =
   const choices = el("div", "choices");
   choices.append(
     choice("user", "A person at the table", "No AI. A person runs every table, and the app keeps the sheets, dice and maps.", () =>
-      void finishAi({ choice: "human", apiKey: "", model: "", utilityModel: "" }),
+      void choosePerson(),
     ),
     choice(
       "key",

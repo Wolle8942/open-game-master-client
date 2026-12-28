@@ -201,6 +201,15 @@ function hostOf(url: unknown): string {
   }
 }
 
+const PERSON_LINE = "A person runs every table; no AI tells the story.";
+const UNCHOSEN_LINE = "Not chosen yet.";
+
+// Whether handing the tables to a person takes a storyteller away, from the
+// story line of currentAiSummary.
+export function replacesStoryteller(storyLineKey: string): boolean {
+  return storyLineKey !== PERSON_LINE && storyLineKey !== UNCHOSEN_LINE;
+}
+
 // What the device world plays with now, in a player's words: who tells the
 // story, what paints, what reads it aloud ("narration" is only ever the
 // reading aloud, as in the server's own Help). Shown before any change is offered, so
@@ -225,7 +234,7 @@ export function currentAiSummary(body: unknown, options?: { includeMessageKeys?:
   const line = (key: string, values: Record<string, string> = {}) => ({ key, values });
   const storyLine =
     text.provider === "none"
-      ? line("A person runs every table; no AI tells the story.")
+      ? line(PERSON_LINE)
       : text.provider === "harness" && agent
         ? line("{agent} tells the story, on its own sign-in.", { agent })
         : text.provider === "custom" && isOpenAi(text.customBaseUrl)
@@ -238,7 +247,7 @@ export function currentAiSummary(body: unknown, options?: { includeMessageKeys?:
               ? typeof text.localTextModel === "string" && text.localTextModel
                 ? line("Ollama on this computer tells the story ({model}).", { model: text.localTextModel })
                 : line("Ollama on this computer tells the story.")
-              : line("Not chosen yet.");
+              : line(UNCHOSEN_LINE);
   const backend = config.images?.defaultBackend;
   const pictureLine =
     backend === "comfyui"
