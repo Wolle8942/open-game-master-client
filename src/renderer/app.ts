@@ -11,6 +11,7 @@ import {
   showUpdatePopup,
   updateNoteFor,
 } from "./chrome.js";
+import { el } from "./dom.js";
 import { closeDrawer, createDrawer, isDrawerOpen, toggleDrawer } from "./drawer.js";
 import { bootDisplay, bootTheme } from "../shared/theme-boot.js";
 import { setStillSheets } from "@/lib/motion-still";
@@ -19,14 +20,14 @@ import { showShellToast } from "./toast.js";
 import { renderHome } from "./home.js";
 import { aiProgress, renderLocalAi } from "./local-ai.js";
 import { openOffer } from "./offer-open.js";
-import { renderAdd, renderAuth } from "./servers.js";
+import { connectServer, renderAdd, renderAuth } from "./servers.js";
 import { closeWhenLeaving, escapeInGame, gameBack, isGameShowing, preloadGame, tryOpenNative } from "./game-screen.js";
 import { checkPendingShare, closeShareSheet, isShareSheetOpen, resumeShareIfWaiting, showShare } from "./share-in.js";
 import { renderSettings, worldTransferPhase } from "./settings.js";
 import { refresh, refreshFeed, state, tunnelWatchers } from "./state.js";
 import { closeSteamOffer, isSteamOfferOpen, maybeOfferSteam } from "./steam.js";
 import { endTour, isTourActive, maybeStartAppTour } from "./tour.js";
-import { readAppLanguageChoice, syncShellLanguage } from "./shell-language.js";
+import { formatShellText, localizeShellComputed, readAppLanguageChoice, shellText, syncShellLanguage } from "./shell-language.js";
 
 const { drawer, scrim } = createDrawer();
 mountShell(drawer, scrim);
@@ -103,7 +104,8 @@ window.odm.onEvent((event) => {
     const bar = aiProgress.current;
     if (installing && bar && event.status.progress) {
       bar.fill.style.width = `${event.status.progress.percent}%`;
-      bar.label.textContent = `${event.status.progress.label} (${event.status.progress.percent}%)`;
+      const { label, percent } = event.status.progress;
+      localizeShellComputed(bar.label, () => `${shellText(label)} (${percent}%)`);
     } else if (state.screenName === "local-ai") {
       // The installed-on-this-machine card follows the engine live: a
       // crash, a restart, a start that gave up.
@@ -115,16 +117,16 @@ window.odm.onEvent((event) => {
       // The background check found something: keep its status so the
       // footer and Settings offer the update button straight away.
       if (progress.status) state.updateStatus = progress.status;
-      state.updateNote = updateNoteFor(progress.status, progress.latest);
+      state.updateNote = () => updateNoteFor(progress.status, progress.latest);
       // A popup, not a line of small print: an app behind its host is a
       // source of trouble the player should hear about at once.
       if (progress.status) showUpdatePopup(progress.status);
     } else if (progress.state === "downloading") {
-      state.updateNote = `Downloading update... ${progress.percent}%`;
+      state.updateNote = () => formatShellText("Downloading update... {percent}%", { percent: progress.percent });
     } else if (progress.state === "installing") {
-      state.updateNote = progress.message || "Installing the update...";
+      state.updateNote = () => shellText(progress.message || "Installing the update...");
     } else if (progress.state === "ready") {
-      state.updateNote = progress.message || "Restarting to install the update...";
+      state.updateNote = () => shellText(progress.message || "Restarting to install the update...");
     } else if (progress.state === "error") {
       state.updateNote = progress.error;
     }
@@ -135,6 +137,14 @@ window.odm.onEvent((event) => {
     // whatever shell screen was laid on top.
     closeOverlay();
     void openOffer(event);
+  } else if (event.kind === "open-server") {
+    closeOverlay();
+    void refresh().then(() => {
+      const server = state.servers.find((entry) => entry.id === event.serverId);
+      if (!server) return;
+      state.joinIntent = event.code ? { origin: server.origin, code: event.code, knownServerId: server.id } : null;
+      void connectServer(server, el("button"));
+    });
   } else if (event.kind === "join-request") {
     // A second pass at the same server (the address alone, once the code
     // has already brought us here) must not wipe the code: it is the whole
@@ -180,7 +190,7 @@ void window.odm.appInfo().then((info) => {
   // The background check may have answered before this page was listening.
   if (info.update?.available) {
     state.updateStatus = info.update;
-    state.updateNote = updateNoteFor(info.update);
+    state.updateNote = () => updateNoteFor(info.update ?? null);
     showUpdatePopup(info.update);
   }
   rerenderHome();

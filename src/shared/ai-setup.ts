@@ -17,7 +17,7 @@ export const OPENAI_BASE_URL = "https://api.openai.com/v1";
 // the OpenAI-compatible API it publishes, at a fixed address; "other" is any
 // provider not on the list, at an address the player types, and stays last.
 // Only OpenAI's key also paints, reads aloud and runs the Fast tier.
-export type KeyProviderId = "openai" | "openrouter" | "groq" | "deepseek" | "mistral" | "xai" | "together" | "other";
+export type KeyProviderId = "openai" | "openrouter" | "trustedrouter" | "groq" | "deepseek" | "mistral" | "xai" | "together" | "other";
 
 export interface KeyProvider {
   id: KeyProviderId;
@@ -32,8 +32,9 @@ export interface KeyProvider {
 const OTHER_PROVIDER: KeyProvider = { id: "other", label: "Another provider", baseUrl: "", keyUrl: "", keyPlaceholder: "" };
 
 export const KEY_PROVIDERS: readonly KeyProvider[] = [
-  { id: "openai", label: "OpenAI", baseUrl: OPENAI_BASE_URL, keyUrl: "https://platform.openai.com/api-keys", keyPlaceholder: "sk-...", keyPattern: /^sk-(?!or-)(proj-|svcacct-|admin-)?[A-Za-z0-9_-]{16,}/ },
+  { id: "openai", label: "OpenAI", baseUrl: OPENAI_BASE_URL, keyUrl: "https://platform.openai.com/api-keys", keyPlaceholder: "sk-...", keyPattern: /^sk-(?!or-|tr-)(proj-|svcacct-|admin-)?[A-Za-z0-9_-]{16,}/ },
   { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", keyUrl: "https://openrouter.ai/keys", keyPlaceholder: "sk-or-...", keyPattern: /^sk-or-/i },
+  { id: "trustedrouter", label: "TrustedRouter", baseUrl: "https://api.trustedrouter.com/v1", keyUrl: "https://trustedrouter.com/console/api-keys", keyPlaceholder: "sk-tr-...", keyPattern: /^sk-tr-/i },
   { id: "groq", label: "Groq", baseUrl: "https://api.groq.com/openai/v1", keyUrl: "https://console.groq.com/keys", keyPlaceholder: "gsk_...", keyPattern: /^gsk_[A-Za-z0-9]{16,}/ },
   { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", keyUrl: "https://platform.deepseek.com/api_keys", keyPlaceholder: "sk-..." },
   { id: "mistral", label: "Mistral", baseUrl: "https://api.mistral.ai/v1", keyUrl: "https://console.mistral.ai/api-keys", keyPlaceholder: "" },
@@ -204,7 +205,7 @@ function hostOf(url: unknown): string {
 // story, what paints, what reads it aloud ("narration" is only ever the
 // reading aloud, as in the server's own Help). Shown before any change is offered, so
 // Story AI starts from what is set rather than a blank question.
-export function currentAiSummary(body: unknown): SavedAi["summary"] | null {
+export function currentAiSummary(body: unknown, options?: { includeMessageKeys?: boolean }): SavedAi["summary"] | null {
   const config = (body as {
     config?: {
       text?: Record<string, unknown>;
@@ -221,29 +222,32 @@ export function currentAiSummary(body: unknown): SavedAi["summary"] | null {
   // The server may have one program tell the story and another paint. Blank,
   // or a server from before the choice, is the storyteller's own.
   const painter = agentName(config.harness?.picturesId) || agent;
-  const story =
+  const line = (key: string, values: Record<string, string> = {}) => ({ key, values });
+  const storyLine =
     text.provider === "none"
-      ? "A person runs every table; no AI tells the story."
+      ? line("A person runs every table; no AI tells the story.")
       : text.provider === "harness" && agent
-        ? `${agent} tells the story, on its own sign-in.`
+        ? line("{agent} tells the story, on its own sign-in.", { agent })
         : text.provider === "custom" && isOpenAi(text.customBaseUrl)
-          ? `OpenAI tells the story${model ? ` (${model})` : ""}, on your key.`
+          ? line(model ? "OpenAI tells the story ({model}), on your key." : "OpenAI tells the story, on your key.", { model })
           : text.provider === "custom"
             ? /127\.0\.0\.1|localhost/.test(String(text.customBaseUrl ?? ""))
-              ? `A model on this computer tells the story${model ? ` (${model})` : ""}.`
-              : `${model || "A model"} at ${hostOf(text.customBaseUrl) || "another server"} tells the story.`
+              ? line(model ? "A model on this computer tells the story ({model})." : "A model on this computer tells the story.", { model })
+              : line(model ? "{model} at {host} tells the story." : "A model at {host} tells the story.", { model, host: hostOf(text.customBaseUrl) || "another server" })
             : text.provider === "local"
-              ? `Ollama on this computer tells the story${typeof text.localTextModel === "string" && text.localTextModel ? ` (${text.localTextModel})` : ""}.`
-              : "Not chosen yet.";
+              ? typeof text.localTextModel === "string" && text.localTextModel
+                ? line("Ollama on this computer tells the story ({model}).", { model: text.localTextModel })
+                : line("Ollama on this computer tells the story.")
+              : line("Not chosen yet.");
   const backend = config.images?.defaultBackend;
-  const pictures =
+  const pictureLine =
     backend === "comfyui"
-      ? "ComfyUI on this computer paints the pictures."
+      ? line("ComfyUI on this computer paints the pictures.")
       : backend === "openai"
-        ? "OpenAI paints the pictures, on your key."
+        ? line("OpenAI paints the pictures, on your key.")
         : backend === "harness"
-          ? `${painter || "The agent"} paints the pictures.`
-          : "Painted placeholders until something can paint.";
+          ? line(painter ? "{agent} paints the pictures." : "The agent paints the pictures.", { agent: painter })
+          : line("Painted placeholders until something can paint.");
   const tts = config.speech?.ttsProvider;
   const narration =
     tts === "openai"
@@ -253,7 +257,13 @@ export function currentAiSummary(body: unknown): SavedAi["summary"] | null {
         : tts === "off"
           ? "The story is read on screen."
           : "Read aloud when a speech engine is found here.";
-  return { story, pictures, narration };
+  return {
+    story: formatCopy(storyLine.key, storyLine.values),
+    pictures: formatCopy(pictureLine.key, pictureLine.values),
+    narration,
+    // Only the live shell needs the pieces. Keep the plain summary's shape for other readers.
+    ...(options?.includeMessageKeys ? { storyLine, pictureLine } : {}),
+  };
 }
 
 export function savedAiFrom(body: unknown): SavedAi {

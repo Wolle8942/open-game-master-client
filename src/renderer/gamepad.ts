@@ -3,9 +3,10 @@
 // API reports. The D-pad walks a highlight between controls by where they
 // sit on screen, A presses, B backs out, the shoulders talk, and Steam's
 // keyboard comes up for text boxes. Nothing here runs until a pad speaks.
+import { shellText } from "./shell-language.js";
 import { NO_TALK_NOTICE } from "../shared/deck.js";
 import { PadReader, type PadAction, type PadSnapshot } from "../shared/pad-input.js";
-import { ownArrowKey, pickFirst, pickNext, type Box, type Direction } from "../shared/spatial-nav.js";
+import { holdsHighlight, ownArrowKey, pickFirst, pickNext, type Box, type Direction } from "../shared/spatial-nav.js";
 
 export interface PadHooks {
   // The shell's own way back (app.ts): its layers first, then the world's
@@ -48,14 +49,16 @@ const FOCUSABLE = [
 ].join(",");
 const ROVING = "[role='tab'],[role='menuitem'],[role='menuitemcheckbox'],[role='menuitemradio'],[role='option']";
 
-// The layer a pad works inside, topmost first: the update popup, the tour,
-// an open menu or list, a modal dialog, the drawer, a shell screen over
-// the world. Outside them the whole page.
+// The layer a pad works inside, topmost first: the update popup, the tour
+// (the app's, then a world's), an open menu or list, a modal dialog, the
+// drawer, a shell screen over the world. Outside them the whole page. A role
+// alone does not make a layer (holdsHighlight in spatial-nav.ts).
 const LAYERS = [
   "body > .update-popup-scrim",
   "body > .tour-card",
+  "[data-guided-tour][role='dialog']",
   "[role='menu'],[role='listbox']",
-  "[aria-modal='true'],[role='alertdialog'],dialog:modal",
+  "[aria-modal='true'],[role='alertdialog'],[role='dialog'],dialog:modal",
   "#app.drawer-open > .drawer",
   "#app > .page > .overlay",
 ];
@@ -80,9 +83,23 @@ function usable(element: Element): element is HTMLElement {
   return visible(element);
 }
 
+function open(element: Element): boolean {
+  if (!visible(element)) return false;
+  const role = element.getAttribute("role") ?? "";
+  if (!["menu", "listbox", "alertdialog", "dialog"].includes(role)) return true;
+  if (element.matches("[aria-modal='true'],[data-guided-tour],dialog:modal")) return true;
+  const box = element.getBoundingClientRect();
+  return holdsHighlight({
+    role,
+    position: getComputedStyle(element).position,
+    covers: box.width >= window.innerWidth - 1 && box.height >= window.innerHeight - 1,
+    expanded: !!element.id && !!document.querySelector(`[aria-expanded='true'][aria-controls~='${CSS.escape(element.id)}']`),
+  });
+}
+
 function topLayer(): Element | null {
   for (const selector of LAYERS) {
-    const found = [...document.querySelectorAll(selector)].filter(visible);
+    const found = [...document.querySelectorAll(selector)].filter(open);
     const last = found.at(-1);
     if (last) return last;
   }
@@ -253,7 +270,12 @@ export function startGamepad(hooks: PadHooks): void {
 
   // X: the table's message box, with the keyboard up.
   const compose = (): void => {
-    const box = [...document.querySelectorAll(COMPOSER)].find(usable) ?? (isTextField(current()) ? current() : null);
+    // The hook marks the well around the box (server Composer.tsx).
+    const box =
+      [...document.querySelectorAll(COMPOSER)]
+        .flatMap((well) => [well, ...well.querySelectorAll("textarea,input,[contenteditable='true']")])
+        .find((element): element is HTMLElement => isTextField(element) && usable(element)) ??
+      (isTextField(current()) ? current() : null);
     if (!box) return;
     highlight(box);
     hooks.keyboard(box);
@@ -276,7 +298,7 @@ export function startGamepad(hooks: PadHooks): void {
       const buttons = [...document.querySelectorAll(TALK_BUTTON)];
       const button = buttons.find(usable);
       if (!button) {
-        if (buttons.length === 0 && [...document.querySelectorAll(COMPOSER)].some(visible)) hooks.notice(NO_TALK_NOTICE);
+        if (buttons.length === 0 && [...document.querySelectorAll(COMPOSER)].some(visible)) hooks.notice(shellText(NO_TALK_NOTICE));
         return;
       }
       talkTarget = button;
@@ -319,12 +341,11 @@ export function startGamepad(hooks: PadHooks): void {
 
   const frame = (now: number): void => {
     const pads = snapshots();
+    // Asked for before the actions run, so one that throws costs its own
+    // press and not every press after it.
+    running = pads.length > 0;
+    if (running) requestAnimationFrame(frame);
     for (const action of reader.read(pads, now)) perform(action);
-    if (pads.length === 0) {
-      running = false;
-      return;
-    }
-    requestAnimationFrame(frame);
   };
 
   const run = (): void => {
