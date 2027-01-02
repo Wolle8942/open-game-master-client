@@ -1317,6 +1317,13 @@ export function registerIpc(ctx: ShellContext): ShellIpc {
     throw new Error(entered.kind === "refused" ? entered.reason : WORLD_WAKING_SLOWLY);
   };
 
+  // The image server comes up with the world, in the background, whichever
+  // way the player enters: local:play, or a campaign opened straight in the
+  // native screens, which only ask for a session.
+  const startPainter = (): void => {
+    void localAi.startComfy().catch(() => win.sendEvent({ kind: "local-ai-progress", status: localAi.status() }));
+  };
+
   // The native game screens' session for the device world. host:session
   // hands over the stored token unchecked, and a token the world had
   // revoked (a password changed in the game, an admin's reset) opened
@@ -1324,6 +1331,7 @@ export function registerIpc(ctx: ShellContext): ShellIpc {
   shellIpc.handle("local:session", async () => {
     try {
       await local.start();
+      startPainter();
       // A world with no owner yet (made anew, or its data cleared while a
       // profile stayed kept) has the renderer ask the player's name.
       const entered = await enterLocalWorld(localOwner(), undefined, { askName: true });
@@ -1608,7 +1616,7 @@ export function registerIpc(ctx: ShellContext): ShellIpc {
       localAi.start().catch(() => win.sendEvent({ kind: "local-ai-progress", status: localAi.status() })),
       new Promise((resolve) => setTimeout(resolve, LOCAL_AI_ENTRY_WAIT_MS)),
     ]);
-    void localAi.startComfy().catch(() => win.sendEvent({ kind: "local-ai-progress", status: localAi.status() }));
+    startPainter();
     // The stored session, a fresh one from the kept profile password or the
     // setup code, or, on a world with no owner yet, the player's name asked
     // first (src/shared/own-world.ts). A world slow to answer is waited for

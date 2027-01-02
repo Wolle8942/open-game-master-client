@@ -199,7 +199,7 @@ test("the player's own ComfyUI is started and stopped with the world when they s
   const port = 20_000 + Math.floor(Math.random() * 20_000);
   const url = `http://127.0.0.1:${port}`;
   const painter = path.join(root, "painter.mjs");
-  fs.writeFileSync(painter, `import http from "node:http";
+  fs.writeFileSync(painter, `import http from "node:http"; import fs from "node:fs"; fs.appendFileSync("starts", "1");
 http.createServer((_q, r) => { r.setHeader("content-type", "application/json"); r.end(JSON.stringify({ system: {}, devices: [] })); }).listen(Number(process.argv[2]), "127.0.0.1");`);
   const write = (start, at = url) => fs.writeFileSync(path.join(root, "outside.json"), JSON.stringify({ url: at, ...(start ? { start } : {}) }));
   const answers = () => fetch(url).then(() => true, () => false);
@@ -209,8 +209,9 @@ http.createServer((_q, r) => { r.setHeader("content-type", "application/json"); 
     await comfy.start();
     assert.equal(await answers(), false, "theirs to start, as before");
     write({ bin: process.execPath, args: [painter, String(port)], cwd: root });
-    await comfy.start();
+    await Promise.all([comfy.start(), comfy.start()]);
     assert.equal(await answers(), true);
+    assert.equal(fs.readFileSync(path.join(root, "starts"), "utf8"), "1", "two ways in at once start it once");
     assert.equal(comfy.status().running, true);
     await comfy.stop();
     assert.equal(await answers(), false, "it ends with the world");
@@ -228,4 +229,12 @@ test("a start that is not whole, or for another computer, is none", () => {
   assert.equal(read({ url: "http://127.0.0.1:8912", start: { ...start, bin: "python" } }).start, null);
   assert.equal(read({ url: "http://127.0.0.1:8912", start: { ...start, args: [3] } }).start, null);
   assert.deepEqual(parseOutside("{"), { url: "", start: null });
+});
+
+test("every way into the world starts its image server", () => {
+  const source = fs.readFileSync(new URL("../src/main/ipc.ts", import.meta.url), "utf8");
+  for (const way of ["local:play", "local:session"]) {
+    const from = source.indexOf(`shellIpc.handle("${way}"`);
+    assert.ok(source.slice(from, source.indexOf("\n  });", from)).includes("startPainter()"), way);
+  }
 });

@@ -390,7 +390,17 @@ export class ComfyManager {
     }
   }
 
-  async start(): Promise<void> {
+  // One start at a time: every way into the world asks for it, and two at
+  // once would both find nobody at the address.
+  private starting: Promise<void> | null = null;
+
+  start(): Promise<void> {
+    return (this.starting ??= this.launch().finally(() => {
+      this.starting = null;
+    }));
+  }
+
+  private async launch(): Promise<void> {
     if (this.child && this.child.exitCode === null) return;
     const outside = this.outside();
     if (!outside.start && !this.installed()) return;
