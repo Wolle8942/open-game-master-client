@@ -8,6 +8,7 @@ import {
   OUTSIDE_ORIGINS,
   installCommands,
   looksLikeComfy,
+  parseOutside,
   parsePythonVersion,
   pythonCandidates,
   pythonSupported,
@@ -191,4 +192,40 @@ test("the player's choice of their own ComfyUI is remembered, and refused when n
   });
   assert.equal(comfy.outsideChoice(), "http://127.0.0.1:8188", "the world's start leaves theirs wired");
   assert.equal(comfy.logFile, path.join(root, "comfy.log"));
+});
+
+test("the player's own ComfyUI is started and stopped with the world when they say how", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "odm-comfy-start-"));
+  const port = 20_000 + Math.floor(Math.random() * 20_000);
+  const url = `http://127.0.0.1:${port}`;
+  const painter = path.join(root, "painter.mjs");
+  fs.writeFileSync(painter, `import http from "node:http";
+http.createServer((_q, r) => { r.setHeader("content-type", "application/json"); r.end(JSON.stringify({ system: {}, devices: [] })); }).listen(Number(process.argv[2]), "127.0.0.1");`);
+  const write = (start, at = url) => fs.writeFileSync(path.join(root, "outside.json"), JSON.stringify({ url: at, ...(start ? { start } : {}) }));
+  const answers = () => fetch(url).then(() => true, () => false);
+  const comfy = new ComfyManager(root, () => undefined);
+  try {
+    write(null);
+    await comfy.start();
+    assert.equal(await answers(), false, "theirs to start, as before");
+    write({ bin: process.execPath, args: [painter, String(port)], cwd: root });
+    await comfy.start();
+    assert.equal(await answers(), true);
+    assert.equal(comfy.status().running, true);
+    await comfy.stop();
+    assert.equal(await answers(), false, "it ends with the world");
+  } finally {
+    await comfy.stop();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a start that is not whole, or for another computer, is none", () => {
+  const start = { bin: path.resolve("python"), args: ["main.py"], cwd: path.resolve(".") };
+  const read = (value) => parseOutside(JSON.stringify(value));
+  assert.deepEqual(read({ url: "http://127.0.0.1:8912/", start }), { url: "http://127.0.0.1:8912", start });
+  assert.equal(read({ url: "http://192.168.0.9:8188", start }).start, null);
+  assert.equal(read({ url: "http://127.0.0.1:8912", start: { ...start, bin: "python" } }).start, null);
+  assert.equal(read({ url: "http://127.0.0.1:8912", start: { ...start, args: [3] } }).start, null);
+  assert.deepEqual(parseOutside("{"), { url: "", start: null });
 });

@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { HardwareInfo, LocalAiStatus } from "../../shared/types";
@@ -141,6 +142,32 @@ export function installCommands(
   ];
 }
 
+// How a ComfyUI the player runs themselves is started, when the app is to do
+// it for them: kept beside its address in outside.json. Without it they
+// start theirs by hand, as before.
+export interface OutsideStart extends Command {
+  cwd: string;
+}
+
+// What outside.json holds. A start that is not whole is none, and so is one
+// for an address off this computer, where no program of ours would answer.
+export function parseOutside(text: string): { url: string; start: OutsideStart | null } {
+  let raw: { url?: unknown; start?: { bin?: unknown; args?: unknown; cwd?: unknown } } | null;
+  try {
+    raw = JSON.parse(text) as typeof raw;
+  } catch {
+    return { url: "", start: null };
+  }
+  const url = typeof raw?.url === "string" ? raw.url.replace(/\/+$/, "") : "";
+  const given = raw?.start;
+  const whole =
+    /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(url) &&
+    typeof given?.bin === "string" && path.isAbsolute(given.bin) &&
+    typeof given.cwd === "string" && path.isAbsolute(given.cwd) &&
+    Array.isArray(given.args) && given.args.every((arg) => typeof arg === "string");
+  return { url, start: whole ? { bin: given.bin as string, args: given.args as string[], cwd: given.cwd as string } : null };
+}
+
 export class ComfyManager {
   private child: ChildProcess | null = null;
   private externalServer = false;
@@ -172,11 +199,14 @@ export class ComfyManager {
   // stack removed while it slept, never takes theirs for the app's own when
   // it listens at the same address.
   outsideChoice(): string {
+    return this.outside().url;
+  }
+
+  private outside(): ReturnType<typeof parseOutside> {
     try {
-      const url = (JSON.parse(fs.readFileSync(this.outsideFile, "utf8")) as { url?: unknown }).url;
-      return typeof url === "string" ? url : "";
+      return parseOutside(fs.readFileSync(this.outsideFile, "utf8"));
     } catch {
-      return "";
+      return { url: "", start: null };
     }
   }
 
@@ -195,7 +225,8 @@ export class ComfyManager {
     const origin = await this.findOutside();
     if (!origin) throw new Error("No ComfyUI answers on this computer now. Start yours, then try again.");
     fs.mkdirSync(this.rootDir, { recursive: true });
-    fs.writeFileSync(this.outsideFile, JSON.stringify({ url: origin }));
+    const kept = this.outside();
+    fs.writeFileSync(this.outsideFile, JSON.stringify({ url: origin, ...(kept.url === origin && kept.start ? { start: kept.start } : {}) }));
     return origin;
   }
 
@@ -360,21 +391,33 @@ export class ComfyManager {
   }
 
   async start(): Promise<void> {
-    if (!this.installed() || (this.child && this.child.exitCode === null)) return;
-    if (await this.portInUse()) {
+    if (this.child && this.child.exitCode === null) return;
+    const outside = this.outside();
+    if (!outside.start && !this.installed()) return;
+    const origin = outside.start ? outside.url : ORIGIN;
+    if (await this.comfyAnswers(origin)) {
       // Someone already runs ComfyUI here (a hand-managed install). Theirs
       // wins; nothing to manage.
       this.externalServer = true;
       this.error = "";
       return;
     }
-    const python = venvPython(this.rootDir, process.platform);
+    const { bin, args, cwd } = outside.start ?? {
+      bin: venvPython(this.rootDir, process.platform),
+      args: [path.join(this.appDir, "main.py"), "--listen", "127.0.0.1", "--port", String(PORT)],
+      cwd: this.appDir,
+    };
+    fs.mkdirSync(this.rootDir, { recursive: true });
     const log = openLog(this.logFile);
-    const child = spawn(
-      python,
-      [path.join(this.appDir, "main.py"), "--listen", "127.0.0.1", "--port", String(PORT)],
-      { cwd: this.appDir, stdio: ["ignore", log, log] },
-    );
+    const child = spawn(bin, args, { cwd, stdio: ["ignore", log, log], windowsHide: true });
+    if (outside.start && child.pid) {
+      // Somebody is playing on this computer while it paints.
+      try {
+        os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+      } catch {
+        // Gone already, or not ours to change: it paints at its own.
+      }
+    }
     this.child = child;
     this.ready = false;
     let launchFailed = false;
@@ -404,9 +447,9 @@ export class ComfyManager {
     // at all emits error and never exit (#37): either ends the wait.
     try {
       const healthy = await Promise.race([launchFailure, (async () => {
-        const deadline = Date.now() + 60_000;
+        const deadline = Date.now() + (outside.start ? 180_000 : 60_000);
         while (Date.now() < deadline && child.exitCode === null && !launchFailed) {
-          if (await this.portInUse()) return true;
+          if (await this.comfyAnswers(origin)) return true;
           await new Promise((resolve) => setTimeout(resolve, 500));
         }
         return false;

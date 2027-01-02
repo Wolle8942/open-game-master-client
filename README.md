@@ -224,6 +224,12 @@ Python virtual environment with the SDXL base checkpoint: about 15 GB of disk
 with its Python packages, on Windows or Linux, with Python 3.10 to 3.14 and Git
 installed first, and 8 GB of graphics memory.
 
+A ComfyUI you run yourself can start and stop with your world. Write how it is
+started into `local-ai/comfy/outside.json` in the app's data folder, with full
+paths: `{"url": "http://127.0.0.1:8912", "start": {"bin": "/path/to/python",
+"args": ["main.py", "--port", "8912"], "cwd": "/path/to/ComfyUI"}}`. Pick its
+address and model in the game's admin settings, under Images.
+
 To play with an AI Game Master on someone else's server, connect to a server
 whose admin has set one up. Tables run by a human Game Master work on every host.
 
